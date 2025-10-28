@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Battery Monitor Pro ⚡</title>
+<style>
+  body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    background: #000;
+    color: #eee;
+    text-align: center;
+    overflow-x: hidden;
+  }
+
+  h2 {
+    margin: 20px 0 10px;
+    color: #0f0;
+    letter-spacing: 1px;
+  }
+
+  .battery-box {
+    background: rgba(30, 30, 30, 0.8);
+    padding: 15px;
+    border-radius: 12px;
+    margin: 10px auto;
+    width: 90%;
+    max-width: 340px;
+    box-shadow: 0 0 10px #0f0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .battery-glow {
+    width: 100px;
+    height: 100px;
+    margin: 10px auto;
+    border-radius: 50%;
+    border: 3px solid #0f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0% { box-shadow: 0 0 5px #0f0; }
+    50% { box-shadow: 0 0 25px #0f0; }
+    100% { box-shadow: 0 0 5px #0f0; }
+  }
+
+  .charging {
+    animation: glow 1.5s infinite alternate;
+  }
+
+  @keyframes glow {
+    0% { border-color: #0f0; box-shadow: 0 0 10px #0f0; }
+    100% { border-color: #fff; box-shadow: 0 0 25px #fff; }
+  }
+
+  .log {
+    background: #111;
+    padding: 10px;
+    border-radius: 8px;
+    margin: 15px auto;
+    width: 90%;
+    max-width: 340px;
+    height: 160px;
+    overflow-y: auto;
+    font-size: 14px;
+    text-align: left;
+  }
+
+  canvas {
+    max-width: 360px;
+    width: 90%;
+    margin-top: 10px;
+  }
+
+  small { color: #999; }
+</style>
+</head>
+<body onload="initBattery()">
+
+<h2>⚡ Battery Monitor Pro</h2>
+<div class="battery-box">
+  <div class="battery-glow" id="batteryGlow">--%</div>
+  <div id="batteryStatus">Memuat...</div>
+  <small id="timeStats"></small>
+</div>
+
+<canvas id="batteryChart"></canvas>
+<div class="log" id="logBox"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+let lastLevel = null;
+let lastTime = null;
+let batteryChart, chartData = [];
+let logEl, glowEl, statusEl, timeEl;
+
+function initBattery() {
+  statusEl = document.getElementById("batteryStatus");
+  timeEl = document.getElementById("timeStats");
+  logEl = document.getElementById("logBox");
+  glowEl = document.getElementById("batteryGlow");
+
+  // restore log
+  logEl.innerHTML = localStorage.getItem("batteryLog") || "";
+
+  setupChart();
+
+  if (!navigator.getBattery) {
+    statusEl.textContent = "⚠️ Browser tidak mendukung Battery API.";
+    return;
+  }
+
+  navigator.getBattery().then(battery => {
+    function updateBattery() {
+      let level = Math.round(battery.level * 100);
+      let charging = battery.charging;
+      let status = charging ? "🔌 Charging" : "🔋 On Battery";
+      glowEl.textContent = `${level}%`;
+      glowEl.classList.toggle("charging", charging);
+
+      let time = "";
+      if (charging && battery.chargingTime !== Infinity) {
+        let h = Math.floor(battery.chargingTime / 3600);
+        let m = Math.floor((battery.chargingTime % 3600) / 60);
+        time = `Full: ${h} jam ${m} menit`;
+      } else if (!charging && battery.dischargingTime !== Infinity) {
+        let h = Math.floor(battery.dischargingTime / 3600);
+        let m = Math.floor((battery.dischargingTime % 3600) / 60);
+        time = `Sisa: ${h} jam ${m} menit`;
+      }
+
+      statusEl.innerHTML = `${status}`;
+      timeEl.textContent = time;
+
+      const now = new Date();
+      if (lastLevel !== null && level !== lastLevel) {
+        const diffMin = ((now - lastTime) / 60000).toFixed(1);
+        const trend = charging ? "⬆️" : "⬇️";
+        const entry = `[${now.toLocaleTimeString()}] ${trend} ${lastLevel}% → ${level}% dalam ${diffMin} menit<br>`;
+        logEl.innerHTML = entry + logEl.innerHTML;
+        localStorage.setItem("batteryLog", logEl.innerHTML);
+      }
+
+      // Chart update
+      chartData.push({x: now, y: level});
+      if (chartData.length > 100) chartData.shift();
+      batteryChart.update();
+
+      lastLevel = level;
+      lastTime = now;
+    }
+
+    updateBattery();
+
+    battery.addEventListener("levelchange", updateBattery);
+    battery.addEventListener("chargingchange", updateBattery);
+    battery.addEventListener("chargingtimechange", updateBattery);
+    battery.addEventListener("dischargingtimechange", updateBattery);
+  });
+}
+
+function setupChart() {
+  const ctx = document.getElementById("batteryChart").getContext("2d");
+  batteryChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      datasets: [{
+        label: "Persentase Baterai",
+        data: chartData,
+        borderColor: "#0f0",
+        backgroundColor: "rgba(0,255,0,0.2)",
+        fill: true,
+        tension: 0.2
+      }]
+    },
+    options: {
+      scales: {
+        x: { type: "time", time: { unit: "minute" }, ticks: { color: "#666" }, grid: { color: "#111" } },
+        y: { beginAtZero: true, max: 100, ticks: { color: "#999" }, grid: { color: "#111" } }
+      },
+      plugins: {
+        legend: { display: false }
+      },
+      responsive: true,
+      maintainAspectRatio: false
+    }
+  });
+}
+</script>
+</body>
+</html>
